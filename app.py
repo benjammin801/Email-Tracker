@@ -4,24 +4,24 @@ import io
 import datetime
 import uuid
 import os
-
+ 
 app = Flask(__name__)
 DB_PATH = os.environ.get('DB_PATH', 'tracker.db')
-
+ 
 # 1x1 transparent GIF
 PIXEL_GIF = (
     b'\x47\x49\x46\x38\x39\x61\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff'
     b'\x00\x00\x00\x21\xf9\x04\x00\x00\x00\x00\x00\x2c\x00\x00\x00\x00'
     b'\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00\x3b'
 )
-
+ 
 # ── DB ──────────────────────────────────────────────────────────────────────
-
+ 
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
-
+ 
 def init_db():
     conn = get_db()
     conn.execute('''
@@ -44,15 +44,18 @@ def init_db():
     ''')
     conn.commit()
     conn.close()
-
+ 
+# Init DB on startup — runs whether launched via gunicorn or directly
+init_db()
+ 
 # ── PIXEL ENDPOINT ───────────────────────────────────────────────────────────
-
+ 
 @app.route('/t/<uid>.gif')
 def pixel(uid):
     ip = request.headers.get('X-Forwarded-For', request.remote_addr)
     ua = request.headers.get('User-Agent', '')
     opened_at = datetime.datetime.utcnow().isoformat()
-
+ 
     conn = get_db()
     row = conn.execute('SELECT id FROM emails WHERE id = ?', (uid,)).fetchone()
     if row:
@@ -62,7 +65,7 @@ def pixel(uid):
         )
         conn.commit()
     conn.close()
-
+ 
     response = send_file(
         io.BytesIO(PIXEL_GIF),
         mimetype='image/gif'
@@ -71,9 +74,9 @@ def pixel(uid):
     response.headers['Pragma'] = 'no-cache'
     response.headers['Expires'] = '0'
     return response
-
+ 
 # ── REGISTER ENDPOINT ────────────────────────────────────────────────────────
-
+ 
 @app.route('/register', methods=['POST'])
 def register():
     data = request.form
@@ -82,7 +85,7 @@ def register():
     lead_email = data.get('lead_email', '')
     subject    = data.get('subject', '')
     created_at = datetime.datetime.utcnow().isoformat()
-
+ 
     conn = get_db()
     conn.execute(
         'INSERT INTO emails (id, lead_name, lead_email, subject, created_at) VALUES (?, ?, ?, ?, ?)',
@@ -90,21 +93,21 @@ def register():
     )
     conn.commit()
     conn.close()
-
+ 
     base_url  = request.host_url.rstrip('/')
     pixel_url = f'{base_url}/t/{uid}.gif'
     img_tag   = f'<img src="{pixel_url}" width="1" height="1" style="display:none" />'
-
+ 
     return jsonify({'id': uid, 'pixel_url': pixel_url, 'img_tag': img_tag})
-
+ 
 # ── DASHBOARD ────────────────────────────────────────────────────────────────
-
+ 
 @app.route('/')
 @app.route('/dashboard')
 def dashboard():
     conn = get_db()
     emails = conn.execute('SELECT * FROM emails ORDER BY created_at DESC').fetchall()
-
+ 
     rows = []
     for e in emails:
         opens = conn.execute(
@@ -124,7 +127,7 @@ def dashboard():
         })
     conn.close()
     return render_template_string(DASHBOARD_HTML, rows=rows)
-
+ 
 def _ua_device(ua):
     ua = ua.lower()
     if 'iphone' in ua or 'android' in ua:
@@ -132,9 +135,9 @@ def _ua_device(ua):
     if 'ipad' in ua:
         return 'Tablet'
     return 'Desktop'
-
+ 
 # ── DASHBOARD HTML ────────────────────────────────────────────────────────────
-
+ 
 DASHBOARD_HTML = '''<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -146,7 +149,7 @@ DASHBOARD_HTML = '''<!DOCTYPE html>
     body { font-family: Arial, sans-serif; background: #f4f6f9; padding: 40px; color: #222; font-size: 14px; }
     h1 { font-size: 22px; color: #1a1a2e; margin-bottom: 4px; }
     .subtitle { font-size: 13px; color: #888; margin-bottom: 32px; }
-
+ 
     /* FORM CARD */
     .card { background: #fff; border-radius: 10px; padding: 24px; margin-bottom: 28px;
             box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
@@ -158,7 +161,7 @@ DASHBOARD_HTML = '''<!DOCTYPE html>
     button { background: #1a1a2e; color: #fff; border: none; border-radius: 6px;
              padding: 9px 22px; font-size: 13px; cursor: pointer; white-space: nowrap; }
     button:hover { background: #2e2e50; }
-
+ 
     /* PIXEL RESULT */
     .pixel-box { display: none; margin-top: 16px; background: #f4f6f9; border-radius: 8px;
                  padding: 14px 16px; font-size: 12px; line-height: 1.8; }
@@ -168,7 +171,7 @@ DASHBOARD_HTML = '''<!DOCTYPE html>
     .copy-btn { background: #fff; border: 1px solid #ccc; color: #333; padding: 4px 12px;
                 border-radius: 4px; font-size: 12px; cursor: pointer; margin-left: 8px; }
     .copy-btn:hover { background: #f0f0f0; }
-
+ 
     /* TABLE */
     table { width: 100%; border-collapse: collapse; background: #fff;
             border-radius: 10px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
@@ -177,7 +180,7 @@ DASHBOARD_HTML = '''<!DOCTYPE html>
     th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid #eee; }
     tbody tr:hover { background: #fafafa; }
     tbody tr:last-child td { border-bottom: none; }
-
+ 
     .badge-opened { background: #e6f4ea; color: #1e7e34; padding: 3px 11px;
                     border-radius: 12px; font-size: 12px; font-weight: bold; }
     .badge-unseen { background: #f1f3f4; color: #999; padding: 3px 11px;
@@ -186,16 +189,16 @@ DASHBOARD_HTML = '''<!DOCTYPE html>
     .muted { color: #aaa; }
     .device-tag { background: #e8eaed; color: #555; padding: 2px 8px; border-radius: 10px;
                   font-size: 11px; margin-right: 4px; }
-
+ 
     .refresh { float: right; font-size: 12px; color: #888; margin-top: -28px; margin-bottom: 12px; }
     .refresh a { color: #1a73e8; text-decoration: none; }
   </style>
 </head>
 <body>
-
+ 
   <h1>LeadWise Email Tracker</h1>
   <p class="subtitle">See when your outreach emails are opened — and how many times.</p>
-
+ 
   <div class="card">
     <h2>Register a New Tracked Email</h2>
     <form id="regForm">
@@ -214,9 +217,9 @@ DASHBOARD_HTML = '''<!DOCTYPE html>
       <button class="copy-btn" onclick="copyText('imgTag')">Copy</button>
     </div>
   </div>
-
+ 
   <p class="refresh"><a href="/dashboard">Refresh</a></p>
-
+ 
   <table>
     <thead>
       <tr>
@@ -264,7 +267,7 @@ DASHBOARD_HTML = '''<!DOCTYPE html>
       {% endif %}
     </tbody>
   </table>
-
+ 
   <script>
     document.getElementById('regForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -277,18 +280,18 @@ DASHBOARD_HTML = '''<!DOCTYPE html>
       // refresh table after 1s
       setTimeout(() => location.reload(), 1000);
     });
-
+ 
     function copyText(id) {
       const text = document.getElementById(id).textContent;
       navigator.clipboard.writeText(text).then(() => alert('Copied!'));
     }
   </script>
-
+ 
 </body>
 </html>'''
-
+ 
 # ── ENTRY POINT ──────────────────────────────────────────────────────────────
-
+ 
 if __name__ == '__main__':
     init_db()
     port = int(os.environ.get('PORT', 5000))
